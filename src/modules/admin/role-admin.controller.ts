@@ -4,6 +4,7 @@ import { Types } from 'mongoose';
 import { errors } from '../../core/errors/index.js';
 import { recordFromRequest } from './audit.service.js';
 import { Role, type IRole } from './role.model.js';
+import { User } from './user.model.js';
 
 /**
  * Role write operations.
@@ -58,6 +59,24 @@ function assertLimit(value: unknown): number {
     throw errors.validation('approvalLimit must be a non-negative number');
   }
   return value;
+}
+
+/**
+ * Push a role's current permissions and project scope into the denormalised
+ * copy every member carries on their user document.
+ *
+ * Without this, an admin editing a role in the UI has no effect on its members
+ * until someone happens to change their role — the JWT and the /auth/me
+ * response both read user.permissions, not the role document. moduleAccess
+ * is left alone: it is an additive grant on top of the role, not a copy of it.
+ */
+async function resyncMembers(role: IRole): Promise<void> {
+  const users = await User.find({ roleId: role._id, deletedAt: null }).exec();
+  for (const user of users) {
+    user.permissions = [...role.permissions];
+    user.projectScopeAll = role.projectScopeAll;
+    await user.save();
+  }
 }
 
 export async function createRoleController(req: Request, res: Response): Promise<void> {
@@ -131,6 +150,10 @@ export async function updateRoleController(req: Request, res: Response): Promise
   if (body.approvalLimit !== undefined) role.approvalLimit = assertLimit(body.approvalLimit);
 
   await role.save();
+
+  // Members hold a denormalised copy on their user document; without this the
+  // edit only lands on users at their next login.
+  await resyncMembers(role);
 
   await recordFromRequest(req, {
     action: 'role.update',

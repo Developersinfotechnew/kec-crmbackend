@@ -37,7 +37,7 @@ export const ROLES: RoleSeed[] = [
     description: 'Full access: create, edit, delete, assign, approve. Manages leads, users, roles, targets. The CRM Administrator / CRM Head.',
     projectScopeAll: true,
     approvalLimit: Number.MAX_SAFE_INTEGER,
-    permissions: PERMISSIONS.filter((p) => p !== 'admin:create'),
+    permissions: PERMISSIONS,
   },
   {
     name: 'departmenthead',

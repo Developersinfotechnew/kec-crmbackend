@@ -281,6 +281,17 @@ export const NAV_SEED: NavSeed[] = [
   {
     suite: 'shared',
     group: 'Governance',
+    path: '/admin/webhooks',
+    label: 'Webhooks',
+    icon: 'download',
+    description: 'Social media lead webhooks: map inbound platform forms to the Leads register.',
+    requiredPermission: 'admin:view',
+    modules: ['admin'],
+    sortOrder: 115,
+  },
+  {
+    suite: 'shared',
+    group: 'Governance',
     path: '/registers/targets',
     label: 'Targets',
     icon: 'target',

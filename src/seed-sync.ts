@@ -1,5 +1,5 @@
 import { logger } from './core/logger/index.js';
-import { NavEntry, Role } from './modules/admin/index.js';
+import { NavEntry, Role, User } from './modules/admin/index.js';
 import { NAV_SEED } from './modules/admin/nav.seed.js';
 import { ROLES } from './modules/admin/role.seed.js';
 import { RecordType } from './modules/records/record-type.model.js';
@@ -42,6 +42,10 @@ export function syncCatalogues(): Promise<void> {
         syncRoles(),
         syncRecordTypes(),
       ]);
+      // Users carry a denormalised copy of their role's permissions; after a
+      // role rewrite (seed or admin edit) the copies must follow, or JWTs
+      // issued at the next login keep serving yesterday's permission set.
+      await syncUserPermissions();
       // Demo rows land after the register types exist, so their options and
       // status ladders are already defined.
       await ensureDemoRows();
@@ -115,6 +119,36 @@ async function syncRoles(): Promise<void> {
   }
 
   logger.info({ count: upserted }, 'roles synced');
+}
+
+/**
+ * Reconcile every user's denormalised permission copy with their current
+ * role document.
+ *
+ * Roles are authoritative and can change three ways: the seed above, the
+ * admin role editor, or a user's role reassignment. Each is supposed to push
+ * the new set into the member's user document; this boot-time pass is the
+ * safety net for any that slipped through, so a restart never keeps serving
+ * a permission set older than the role it belongs to.
+ */
+async function syncUserPermissions(): Promise<void> {
+  let updated = 0;
+
+  const users = await User.find({ roleId: { $ne: null } }).select('roleId permissions projectScopeAll').exec();
+  for (const user of users) {
+    if (!user.roleId) continue;
+    const role = await Role.findById(user.roleId).exec();
+    if (!role) continue;
+    if (role.permissions.length === user.permissions.length && role.permissions.every((p) => user.permissions.includes(p))) {
+      continue;
+    }
+    user.permissions = [...role.permissions];
+    user.projectScopeAll = role.projectScopeAll;
+    await user.save();
+    updated += 1;
+  }
+
+  if (updated) logger.info({ updated }, 'user permissions resynced from roles');
 }
 
 async function syncRecordTypes(): Promise<void> {
